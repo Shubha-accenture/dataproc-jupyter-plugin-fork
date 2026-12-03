@@ -22,6 +22,7 @@ import {
   gcpServiceUrls,
   HTTP_METHOD
 } from '../utils/const';
+import { requestAPI } from '../handler/handler';
 import { authApi, authenticatedFetch, loggedFetch } from '../utils/utils';
 import { LOG_LEVEL, safeLog } from '../utils/loggingService';
 import {
@@ -293,7 +294,7 @@ export class RuntimeProfileService implements IRuntimeProfileService {
   }
 
   /**
-   * Retrieves available Cloud Storage buckets for the project.
+   * Retrieves available Cloud Storage buckets for the project via the Jupyter server.
    */
   async getStorageBuckets(projectId?: string): Promise<string[]> {
     if (this.useMock) {
@@ -306,28 +307,16 @@ export class RuntimeProfileService implements IRuntimeProfileService {
       return [];
     }
 
-    const { STORAGE } = await gcpServiceUrls;
-    const bucketsEndpoint = this.getBucketsEndpoint(STORAGE);
-    const response = await loggedFetch(
-      `${bucketsEndpoint}?project=${encodeURIComponent(targetProject)}`,
-      {
-        method: 'GET',
-        headers: {
-          'Content-Type': API_HEADER_CONTENT_TYPE,
-          Authorization: API_HEADER_BEARER + credentials.access_token
-        }
-      }
-    );
-    const result = await response.json().catch(() => null);
-    if (!response.ok || result?.error) {
-      throw new Error(
-        result?.error?.message ||
-          `Failed to fetch buckets: ${response.statusText}`
-      );
+    const params = new URLSearchParams({ project_id: targetProject });
+    const result = await requestAPI<{
+      buckets?: string[];
+      error?: { message?: string };
+    }>(`storageBuckets?${params.toString()}`);
+    if (result?.error) {
+      throw new Error(result.error.message || 'Failed to fetch buckets');
     }
 
-    const items: { name: string }[] = result?.items ?? [];
-    return items.map(item => item.name);
+    return result?.buckets ?? [];
   }
 
   /**

@@ -36,6 +36,7 @@ from kernels_mixer.kernelspecs import MixingKernelSpecManager
 from kernels_mixer.websockets import DelegatingWebsocketConnection
 
 from .handlers import DataprocPluginConfig, configure_gateway_client_url, setup_handlers
+from .storageHandler import setup_storage_handlers
 
 _BaseGatewayKernelSpecManager = (
     DataprocGatewayKernelSpecManager
@@ -198,6 +199,7 @@ def _load_jupyter_server_extension(server_app):
         JupyterLab application instance
     """
     setup_handlers(server_app.web_app)
+    setup_storage_handlers(server_app.web_app)
     name = "dataproc_jupyter_plugin"
     server_app.log.info(f"Registered {name} server extension")
 

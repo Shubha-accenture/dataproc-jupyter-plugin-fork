@@ -27,7 +27,12 @@ jest.mock('../handler/handler', () => ({
   })
 }));
 
-import { RuntimeProfileService } from './runtimeProfileService';
+import { ServerConnection } from '@jupyterlab/services';
+import { requestAPI } from '../handler/handler';
+import {
+  MOCK_STORAGE_BUCKETS,
+  RuntimeProfileService
+} from './runtimeProfileService';
 import {
   mapRuntimeProfileToSessionTemplate,
   mapRuntimeProfileToSessionTemplateUpdate
@@ -1124,6 +1129,74 @@ describe('RuntimeProfileService', () => {
       } finally {
         notifySpy.mockRestore();
       }
+    });
+  });
+
+  describe('Cloud Storage backend API migration', () => {
+    it('lists storage buckets through the Jupyter server storageBuckets route', async () => {
+      const service = new RuntimeProfileService(false);
+      (authApi as jest.Mock).mockResolvedValue({
+        access_token: 'live-token',
+        project_id: 'signed-in-project'
+      });
+      (requestAPI as jest.Mock).mockResolvedValueOnce({
+        buckets: ['bucket-one', 'bucket-two']
+      });
+
+      const result = await service.getStorageBuckets('custom-project');
+
+      expect(result).toEqual(['bucket-one', 'bucket-two']);
+      expect(requestAPI).toHaveBeenCalledWith(
+        'storageBuckets?project_id=custom-project'
+      );
+      expect(loggedFetch).not.toHaveBeenCalled();
+    });
+
+    it('falls back to signed-in project and returns empty array when signed out in getStorageBuckets', async () => {
+      const service = new RuntimeProfileService(false);
+      (authApi as jest.Mock).mockResolvedValueOnce({
+        access_token: 'live-token',
+        project_id: 'signed-in-project'
+      });
+      (requestAPI as jest.Mock).mockResolvedValueOnce({
+        buckets: ['default-bucket']
+      });
+
+      await expect(service.getStorageBuckets()).resolves.toEqual([
+        'default-bucket'
+      ]);
+      expect(requestAPI).toHaveBeenCalledWith(
+        'storageBuckets?project_id=signed-in-project'
+      );
+
+      (authApi as jest.Mock).mockResolvedValueOnce(undefined);
+      await expect(service.getStorageBuckets()).resolves.toEqual([]);
+    });
+
+    it('returns mock buckets without calling the server in mock mode', async () => {
+      const service = new RuntimeProfileService(true);
+      await expect(service.getStorageBuckets()).resolves.toEqual(
+        MOCK_STORAGE_BUCKETS
+      );
+      expect(requestAPI).not.toHaveBeenCalled();
+    });
+
+    it('propagates backend errors from getStorageBuckets', async () => {
+      const service = new RuntimeProfileService(false);
+      (authApi as jest.Mock).mockResolvedValue({
+        access_token: 'live-token',
+        project_id: 'my-project'
+      });
+      (requestAPI as jest.Mock).mockRejectedValueOnce(
+        new ServerConnection.ResponseError(
+          { status: 403, statusText: 'Forbidden' } as Response,
+          'Permission denied'
+        )
+      );
+
+      await expect(service.getStorageBuckets()).rejects.toThrow(
+        'Permission denied'
+      );
     });
   });
 });
