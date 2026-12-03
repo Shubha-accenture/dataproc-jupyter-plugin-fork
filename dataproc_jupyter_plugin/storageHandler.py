@@ -12,69 +12,35 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import re
-
 import tornado
+import tornado.web
 from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 
-from dataproc_jupyter_plugin import credentials
-from dataproc_jupyter_plugin.commons import constants
 from dataproc_jupyter_plugin.services import storage
 
-
-def _is_valid_project_id(project_id):
-    return bool(
-        project_id
-        and re.fullmatch(constants.PROJECT_REGEXP, project_id)
-        and project_id not in (".", "..")
-    )
+APPLICATION_URL = "dataproc-plugin"
 
 
 class StorageBucketsHandler(APIHandler):
-    """Lists Cloud Storage buckets via the google-cloud-storage SDK."""
+    """HTTP handler for Cloud Storage bucket endpoints."""
 
     @tornado.web.authenticated
-    async def get(self):
-        status, body = await self._list_buckets(
-            self.get_argument("project_id", "").strip()
-        )
+    async def get(self) -> None:
+        """Handles GET /dataproc-plugin/storageBuckets."""
+        project_id = self.get_argument("project_id", "", strip=False)
+        status, body = await storage.list_buckets(self.log, project_id)
         self.set_status(status)
         self.finish(body)
 
-    async def _list_buckets(self, project_id):
-        try:
-            cached = await credentials.get_cached()
-            access_token = cached.get("access_token")
-            if not access_token:
-                return storage.error_response(
-                    401,
-                    "Not signed in to Google Cloud. Sign in with gcloud auth login and try again.",
-                )
-            target_project = project_id or (cached.get("project_id") or "").strip()
-            if not _is_valid_project_id(target_project):
-                return storage.error_response(
-                    400, f"Unsupported project ID: {target_project}"
-                )
-            return await storage.list_buckets(
-                self.log, target_project, access_token
-            )
-        except Exception:
-            self.log.exception("Error listing Cloud Storage buckets")
-            return storage.error_response(
-                500,
-                "Failed to fetch buckets. See the Jupyter server log for details.",
-            )
 
-
-def setup_storage_handlers(web_app):
+def setup_storage_handlers(web_app: tornado.web.Application) -> None:
     """Registers Cloud Storage API routes on the Jupyter Server web application."""
     host_pattern = ".*$"
     base_url = web_app.settings["base_url"]
-    application_url = "dataproc-plugin"
 
-    def full_path(name):
-        return url_path_join(base_url, application_url, name)
+    def full_path(name: str) -> str:
+        return url_path_join(base_url, APPLICATION_URL, name)
 
     handlers_map = {
         "storageBuckets": StorageBucketsHandler,

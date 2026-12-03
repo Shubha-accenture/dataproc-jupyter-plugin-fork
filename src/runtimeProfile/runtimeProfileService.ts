@@ -16,6 +16,7 @@
  */
 
 import { Notification } from '@jupyterlab/apputils';
+import { ServerConnection } from '@jupyterlab/services';
 import {
   API_HEADER_BEARER,
   API_HEADER_CONTENT_TYPE,
@@ -301,22 +302,32 @@ export class RuntimeProfileService implements IRuntimeProfileService {
       return MOCK_STORAGE_BUCKETS;
     }
 
-    const credentials = await authApi().catch(() => undefined);
-    const targetProject = projectId || credentials?.project_id;
-    if (!targetProject || !credentials?.access_token) {
-      return [];
-    }
+    const trimmedProjectId = projectId?.trim();
+    const endpoint = trimmedProjectId
+      ? `storageBuckets?${new URLSearchParams({
+          project_id: trimmedProjectId
+        }).toString()}`
+      : 'storageBuckets';
 
-    const params = new URLSearchParams({ project_id: targetProject });
-    const result = await requestAPI<{
-      buckets?: string[];
-      error?: { message?: string };
-    }>(`storageBuckets?${params.toString()}`);
-    if (result?.error) {
-      throw new Error(result.error.message || 'Failed to fetch buckets');
-    }
+    try {
+      const result = await requestAPI<{
+        buckets?: string[];
+        error?: { message?: string };
+      }>(endpoint);
+      if (result?.error) {
+        throw new Error(result.error.message || 'Failed to fetch buckets');
+      }
 
-    return result?.buckets ?? [];
+      return result?.buckets ?? [];
+    } catch (err) {
+      if (
+        err instanceof ServerConnection.ResponseError &&
+        err.response.status === 401
+      ) {
+        return [];
+      }
+      throw err;
+    }
   }
 
   /**

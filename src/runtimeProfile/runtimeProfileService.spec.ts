@@ -1133,31 +1133,24 @@ describe('RuntimeProfileService', () => {
   });
 
   describe('Cloud Storage backend API migration', () => {
-    it('lists storage buckets through the Jupyter server storageBuckets route', async () => {
+    it('lists storage buckets through the Jupyter server storageBuckets route without calling authApi', async () => {
       const service = new RuntimeProfileService(false);
-      (authApi as jest.Mock).mockResolvedValue({
-        access_token: 'live-token',
-        project_id: 'signed-in-project'
-      });
       (requestAPI as jest.Mock).mockResolvedValueOnce({
         buckets: ['bucket-one', 'bucket-two']
       });
 
-      const result = await service.getStorageBuckets('custom-project');
+      const result = await service.getStorageBuckets('  custom-project  ');
 
       expect(result).toEqual(['bucket-one', 'bucket-two']);
       expect(requestAPI).toHaveBeenCalledWith(
         'storageBuckets?project_id=custom-project'
       );
+      expect(authApi).not.toHaveBeenCalled();
       expect(loggedFetch).not.toHaveBeenCalled();
     });
 
-    it('falls back to signed-in project and returns empty array when signed out in getStorageBuckets', async () => {
+    it('omits project_id when not provided and returns empty array on 401 signed-out response', async () => {
       const service = new RuntimeProfileService(false);
-      (authApi as jest.Mock).mockResolvedValueOnce({
-        access_token: 'live-token',
-        project_id: 'signed-in-project'
-      });
       (requestAPI as jest.Mock).mockResolvedValueOnce({
         buckets: ['default-bucket']
       });
@@ -1165,11 +1158,15 @@ describe('RuntimeProfileService', () => {
       await expect(service.getStorageBuckets()).resolves.toEqual([
         'default-bucket'
       ]);
-      expect(requestAPI).toHaveBeenCalledWith(
-        'storageBuckets?project_id=signed-in-project'
-      );
+      expect(requestAPI).toHaveBeenCalledWith('storageBuckets');
+      expect(authApi).not.toHaveBeenCalled();
 
-      (authApi as jest.Mock).mockResolvedValueOnce(undefined);
+      (requestAPI as jest.Mock).mockRejectedValueOnce(
+        new ServerConnection.ResponseError(
+          { status: 401, statusText: 'Unauthorized' } as Response,
+          'Not signed in'
+        )
+      );
       await expect(service.getStorageBuckets()).resolves.toEqual([]);
     });
 
@@ -1181,12 +1178,8 @@ describe('RuntimeProfileService', () => {
       expect(requestAPI).not.toHaveBeenCalled();
     });
 
-    it('propagates backend errors from getStorageBuckets', async () => {
+    it('propagates non-401 backend errors from getStorageBuckets', async () => {
       const service = new RuntimeProfileService(false);
-      (authApi as jest.Mock).mockResolvedValue({
-        access_token: 'live-token',
-        project_id: 'my-project'
-      });
       (requestAPI as jest.Mock).mockRejectedValueOnce(
         new ServerConnection.ResponseError(
           { status: 403, statusText: 'Forbidden' } as Response,
